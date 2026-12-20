@@ -199,7 +199,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
         <button type="button" disabled={busy || sending} onClick={() => void createWorkspace()}>创建工作区</button>
         <button type="button" disabled={!mounted || busy || sending} onClick={() => void destroyWorkspace()}>销毁工作区</button>
         <button type="button" disabled={!mounted || busy} onClick={() => setTerminal(true)}>打开终端</button>
-        <label>上传文件 <input type="file" multiple onChange={event => { void upload(event.currentTarget.files); event.currentTarget.value = '' }} /></label>
+        <label>上传文件 <input type="file" multiple disabled={busy} onChange={event => { void upload(event.currentTarget.files); event.currentTarget.value = '' }} /></label>
       </div>
       {workspaceError && <p role="alert" className="error">{workspaceError}</p>}
     </section>}
