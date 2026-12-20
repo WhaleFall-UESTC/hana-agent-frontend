@@ -4,14 +4,22 @@ import { Avatar, displayNameOf, timezoneLabel } from './avatar'
 
 export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
   const [agents, setAgents] = useState<Agent[] | null>(null)
+  const [bindings, setBindings] = useState<Record<string, string>>({})
+  const [workspaces, setWorkspaces] = useState<{ id: string; name: string }[]>([])
   const [error, setError] = useState('')
 
   useEffect(() => {
     void api<{ agents: Agent[] }>('/api/agents', {}, auth).then(({ agents: list }) => {
       setAgents(list ?? [])
+      for (const agent of list ?? []) {
+        void api<{ agent: { workspaceId?: string } }>(`/api/agents/${encodeURIComponent(agent.id)}`, {}, auth).then(({ agent: detail }) => {
+          setBindings(current => ({ ...current, [agent.id]: detail.workspaceId ?? '' }))
+        }).catch(() => {})
+      }
     }).catch((err: unknown) => {
       if (!auth.signal.aborted) setError(errorMessage(err))
     })
+    void api<{ workspaces: { id: string; name: string }[] }>('/api/workspaces', {}, auth).then(result => setWorkspaces(result.workspaces ?? [])).catch(() => {})
   }, [auth])
 
   return <main className="page">
@@ -46,6 +54,7 @@ export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
         {agents?.map((agent) => <li className="item-row" key={agent.id}>
           <div className="item-body">
             <div className="item-title">{agent.name}</div>
+            {agent.id in bindings && <div className="muted-meta">工作区：{workspaces.find(item => item.id === bindings[agent.id])?.name ?? (bindings[agent.id] ? '不可用' : '未挂载')}</div>}
           </div>
           <a className="button-like quiet" href="#/chat">进入对话</a>
         </li>)}
