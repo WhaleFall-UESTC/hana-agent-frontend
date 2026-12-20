@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { answer, api, errorMessage, type Agent, type Auth } from './api'
+import { answer, api, errorMessage, type Agent, type Auth, type User } from './api'
+import { timezoneLabel } from './avatar'
 
 type Turn = { prompt: string; reply: string }
 
-export function Workspace({ auth }: { auth: Auth }) {
+export function Workspace({ auth, user }: { auth: Auth; user: User }) {
   const [agents, setAgents] = useState<Agent[] | null>(null)
   const [agentId, setAgentId] = useState('')
   const [model, setModel] = useState<string | null>(null)
@@ -75,7 +76,10 @@ export function Workspace({ auth }: { auth: Auth }) {
 
   return <main className="workspace">
     <div className="workspace-header">
-      <h1>对话预览</h1>
+      <div>
+        <h1>对话预览</h1>
+        <p className="muted-meta">时区：{timezoneLabel(user)}</p>
+      </div>
       {Boolean(agents?.length) && <label className="agent-picker">智能体
         <select value={agentId} onChange={(event) => choose(event.currentTarget.value)} disabled={sending}>
           <option value="">请选择</option>

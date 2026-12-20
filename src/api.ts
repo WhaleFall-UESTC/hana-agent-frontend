@@ -2,34 +2,64 @@ import { EventSourceParserStream } from 'eventsource-parser/stream'
 
 export const tokenKey = 'hana_token'
 
-export type User = { username: string; displayName: string }
+export type User = {
+  id?: number
+  username: string
+  displayName: string
+  avatarUrl?: string
+  timezone?: string
+  createdAt?: string
+}
 export type Agent = { id: string; name: string }
-export type Auth = { token: string; signal: AbortSignal; expire: (token: string) => void }
+export type Auth = {
+  token: string
+  epoch: number
+  signal: AbortSignal
+  expire: (token: string) => void
+  replaceToken: (newToken: string) => void
+}
+export type RequestOptions = RequestInit & { skipRenew?: boolean }
 
-async function request(path: string, options: RequestInit, auth?: Auth): Promise<Response> {
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+export function isInitialUser(user: User | null | undefined): boolean {
+  return typeof user?.id === 'number' && user.id > 0 && user.id <= 2
+}
+
+async function request(path: string, options: RequestOptions, auth?: Auth): Promise<Response> {
+  const { skipRenew, ...init } = options
+  const sentEpoch = auth?.epoch
   auth?.signal.throwIfAborted()
-  const headers = new Headers(options.headers)
-  if (options.body) headers.set('Content-Type', 'application/json')
+  const headers = new Headers(init.headers)
+  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (auth) headers.set('Authorization', `Bearer ${auth.token}`)
-  const response = await fetch(path, { ...options, headers, signal: auth?.signal ?? options.signal })
+  const response = await fetch(path, { ...init, headers, signal: auth?.signal ?? init.signal })
   auth?.signal.throwIfAborted()
   if (auth && response.status === 401) {
-    auth.expire(auth.token)
-    auth.signal.throwIfAborted()
+    // 改密前发出的旧请求返回 401 时，凭证代次已推进，不能把新会话踢下线
+    if (auth.epoch === sentEpoch) {
+      auth.expire(auth.token)
+      auth.signal.throwIfAborted()
+    }
+    throw new ApiError('登录凭证已更新，请重试', 401)
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)
-    throw new Error(data?.error || `请求失败（${response.status}）`)
+    throw new ApiError(data?.error || `请求失败（${response.status}）`, response.status)
   }
   const renewed = response.headers.get('X-New-Token')
-  if (auth && renewed) {
+  if (auth && !skipRenew && renewed && auth.epoch === sentEpoch) {
     if (localStorage.getItem(tokenKey) === auth.token) localStorage.setItem(tokenKey, renewed)
     auth.token = renewed
   }
   return response
 }
 
-export async function api<T>(path: string, options: RequestInit = {}, auth?: Auth): Promise<T> {
+export async function api<T>(path: string, options: RequestOptions = {}, auth?: Auth): Promise<T> {
   const response = await request(path, options, auth)
   const data: T = await response.json()
   const signal = auth?.signal ?? options.signal
