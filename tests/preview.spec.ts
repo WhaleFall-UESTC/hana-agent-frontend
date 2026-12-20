@@ -7,6 +7,7 @@ async function mockAccount(page: Page) {
   await page.route('**/api/auth/login', (route) => route.fulfill({ json: { user, token: 'login-token' } }))
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user }, headers: { 'X-New-Token': 'renewed-token' } }))
   await page.route('**/api/agents', (route) => route.fulfill({ json: { agents: [agent] } }))
+  await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [] } }))
   await page.route('**/api/agents/a1', (route) => route.fulfill({ json: { agent: { ...agent, modelID: 'model' } } }))
   await page.route('**/api/sessions', (route) => route.fulfill({ json: { session: { id: 's1' } } }))
 }
