@@ -30,7 +30,31 @@ export type HistoryMessage = Omit<MessagePart, 'type'> & {
   isError?: boolean
 }
 export type History = { messages: HistoryMessage[]; running: boolean }
-export type StreamEvent = MessagePart & { details?: unknown; isError?: boolean }
+export type StreamEvent = MessagePart & { details?: unknown; isError?: boolean; count?: number }
+export type MemoryEntry = { id: number; content: string }
+export type MemoryState = { entries: MemoryEntry[]; chars: number; limit: number }
+export type RecallSettings = { prefetchEnabled: boolean; prefetchMinScore: number; recallMinScore: number; heatBoost: number }
+export type RecallModels = { baseUrl: string; model: string; hasApiKey: boolean; configured: boolean; recall: RecallSettings }
+export type Topic = {
+  id: number
+  agentId: string
+  summary: string
+  keywords: string[] | null
+  pageCount: number
+  nVisit: number
+  lastVisitAt?: string
+  createdAt: string
+  forgotten: boolean
+  heat: number
+}
+export type AgentDetail = Agent & {
+  modelID: string
+  models: { id: string; name: string }[]
+  memoryEnabled: boolean
+  contextSummaryModelId: string
+  // 缺省的键表示没有覆盖，跟随账号默认值
+  recallOverride: Partial<Record<keyof RecallSettings, boolean | number>>
+}
 
 // 流的收尾：done 正常结束；aborted 被停止或被插队中止；idle 订阅时已没有进行中的轮次；
 // closed 没收到终结事件连接就断了，轮次还在后台；detached 本端断开；error 带失败原因
