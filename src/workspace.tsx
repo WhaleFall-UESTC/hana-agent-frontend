@@ -9,6 +9,7 @@ import { timezoneLabel } from './avatar'
 import { AgentKnowledge } from './agent-knowledge'
 import { AgentTasks } from './agent-tasks'
 import { Terminal } from './terminal'
+import { MemoryDialog } from './memory'
 import { appendEvent, historyMessages, MessageView, type Message } from './messages'
 
 type Turn = {
@@ -66,6 +67,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
   const [modelOverride, setModelOverride] = useState('')
   const [thinking, setThinking] = useState('')
   const [settings, setSettings] = useState(false)
+  const [memoryOpen, setMemoryOpen] = useState(false)
   const [panel, setPanel] = useState<'agents' | 'models' | 'tasks' | null>(null)
   const [revision, setRevision] = useState(0)
   const [extension, setExtension] = useState<'skills' | 'mcp' | null>(null)
@@ -231,6 +233,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
     selection.current++
     setWorkspaceId('')
     setTerminal(false)
+    setMemoryOpen(false)
     setAgentId(id)
     setModel(null)
     setModels([])
@@ -443,8 +446,8 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
         return
       }
       if (end.kind === 'error') {
-        // 一个字都没回：当作没发出去，恢复输入
-        if (!messages.some(message => message.type === 'tool' || message.content)) {
+        // 一个字都没回（召回徽标不算内容）：当作没发出去，恢复输入
+        if (!messages.some(message => message.type === 'tool' || (message.type !== 'recall' && message.content))) {
           setTurns((all) => all?.filter((turn) => turn.key !== key) ?? null)
           setDraft(prompt)
         }
@@ -513,6 +516,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
         </select>
       </label>}
       {agentId && <button type="button" className="quiet" disabled={generating} onClick={() => { setPanel(null); setSettings(true) }}>智能体设置</button>}
+      {agentId && <button type="button" className="quiet" disabled={generating} onClick={() => { setPanel(null); setSettings(false); setMemoryOpen(true) }}>记忆</button>}
       {agentId && <button type="button" className="quiet" aria-pressed={panel === 'tasks'} onClick={() => { setSettings(false); setPanel(panel === 'tasks' ? null : 'tasks') }}>定时任务</button>}
       <button type="button" className="quiet" disabled={generating} onClick={() => { setSettings(false); setPanel('models') }}>模型池</button>
       <button type="button" className="quiet" disabled={generating} onClick={() => { setSettings(false); setPanel('agents') }}>智能体管理</button>
@@ -529,6 +533,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
     {settings && <AgentSettingsForm auth={auth} agentId={agentId} onClose={() => setSettings(false)} onSaved={(agent) => {
       setModel(agent.modelID); setModels(agent.models); setModelOverride(''); setThinking(''); setSettings(false)
     }} />}
+    {agentId && memoryOpen && <MemoryDialog auth={auth} agentId={agentId} onClose={() => setMemoryOpen(false)} />}
     {agentId && extension === 'skills' && <AgentSkills key={agentId} auth={auth} agentId={agentId}
       onClose={() => setExtension(null)} onChanged={() => { if (view.current.agent === agentId) setSkillRevision(n => n + 1) }} />}
     {agentId && extension === 'mcp' && <AgentMcp key={agentId} auth={auth} agentId={agentId}
