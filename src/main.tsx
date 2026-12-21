@@ -157,7 +157,7 @@ function App() {
             </a>
             <button type="button" className="quiet" onClick={() => endSession()}>退出登录</button>
           </div>
-        </> : <a href="/">旧版工作台</a>}
+        </> : null}
       </div>
     </header>
     {account ? renderPage(account) : <main className="sign-in">

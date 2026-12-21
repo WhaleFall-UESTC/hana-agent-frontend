@@ -47,11 +47,10 @@ export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
     <section className="panel" aria-label="我的智能体">
       <div className="section-header">
         <h2>我的智能体</h2>
-        <a href="/">旧版工作台</a>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
       {!error && !agents && <p role="status">正在加载智能体…</p>}
-      {agents?.length === 0 && <p className="muted-meta">暂无智能体。请先在<a href="/">旧版工作台</a>创建一个。</p>}
+      {agents?.length === 0 && <p className="muted-meta">暂无智能体。请到<a href="#/chat">对话页</a>的“智能体管理”创建一个。</p>}
       {Boolean(agents?.length) && <ul className="item-list">
         {agents?.map((agent) => <li className="item-row" key={agent.id}>
           <div className="item-body">
