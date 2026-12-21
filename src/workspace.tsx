@@ -2,6 +2,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { api, ApiError, chat, errorMessage, live, type Agent, type Auth, type History, type Session, type StreamEvent, type User } from './api'
 import { AgentSettingsForm } from './agent-settings'
 import { AgentManagement } from './agent-management'
+import { AgentSkills, SkillPicker } from './agent-skills'
+import { AgentMcp } from './agent-mcp'
 import { ModelConnections } from './model-connections'
 import { timezoneLabel } from './avatar'
 import { AgentKnowledge } from './agent-knowledge'
@@ -65,6 +67,8 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
   const [settings, setSettings] = useState(false)
   const [panel, setPanel] = useState<'agents' | 'models' | null>(null)
   const [revision, setRevision] = useState(0)
+  const [extension, setExtension] = useState<'skills' | 'mcp' | null>(null)
+  const [skillRevision, setSkillRevision] = useState(0)
   const [sessionId, setSessionId] = useState('')
   // turns 为 null 表示当前会话的历史还没加载出来
   const [turns, setTurns] = useState<Turn[] | null>(null)
@@ -72,6 +76,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
   // stale：当前会话可能有本端没看到的收尾（连接断过，或回答在后台完成），等轮询对齐
   const [stale, setStale] = useState(false)
   const [draft, setDraft] = useState('')
+  const drafts = useRef(new Map<string, string>())
   const [error, setError] = useState('')
   const [stopping, setStopping] = useState(false)
   const composing = useRef(false)
@@ -217,6 +222,11 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
   }
 
   function choose(id: string) {
+    if (id !== agentId) {
+      drafts.current.set(agentId, draft)
+      setDraft(drafts.current.get(id) ?? '')
+      setExtension(null)
+    }
     selection.current++
     setWorkspaceId('')
     setTerminal(false)
@@ -504,12 +514,22 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
       {agentId && <button type="button" className="quiet" disabled={generating} onClick={() => { setPanel(null); setSettings(true) }}>智能体设置</button>}
       <button type="button" className="quiet" disabled={generating} onClick={() => { setSettings(false); setPanel('models') }}>模型池</button>
       <button type="button" className="quiet" disabled={generating} onClick={() => { setSettings(false); setPanel('agents') }}>智能体管理</button>
+      {agentId && <div className="inline-row">
+        <button type="button" className="quiet" aria-expanded={extension === 'skills'}
+          onClick={() => setExtension(extension === 'skills' ? null : 'skills')}>技能管理</button>
+        <button type="button" className="quiet" aria-expanded={extension === 'mcp'}
+          onClick={() => setExtension(extension === 'mcp' ? null : 'mcp')}>MCP 管理</button>
+      </div>}
     </div>
     {panel === 'models' && <ModelConnections auth={auth} onClose={() => { setPanel(null); setRevision((n) => n + 1) }} />}
     {panel === 'agents' && <AgentManagement auth={auth} onClose={() => { setPanel(null); setRevision((n) => n + 1) }} onRemoved={(id) => { if (id === agentId) choose('') }} onEnter={(id) => { setPanel(null); choose(id); setRevision((n) => n + 1) }} />}
     {settings && <AgentSettingsForm auth={auth} agentId={agentId} onClose={() => setSettings(false)} onSaved={(agent) => {
       setModel(agent.modelID); setModels(agent.models); setModelOverride(''); setThinking(''); setSettings(false)
     }} />}
+    {agentId && extension === 'skills' && <AgentSkills key={agentId} auth={auth} agentId={agentId}
+      onClose={() => setExtension(null)} onChanged={() => { if (view.current.agent === agentId) setSkillRevision(n => n + 1) }} />}
+    {agentId && extension === 'mcp' && <AgentMcp key={agentId} auth={auth} agentId={agentId}
+      workspaceId={workspaceId} onClose={() => setExtension(null)} />}
     <div className="workspace-body">
       {agentId && <aside className="sessions" aria-label="会话列表">
         <button type="button" className="quiet" onClick={() => open(agentId, '')}>新建对话</button>
@@ -567,6 +587,9 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
           {models.find((item) => item.id === (modelOverride || model))?.reasoning && <label>思考等级<select value={thinking} disabled={generating} onChange={(event) => setThinking(event.currentTarget.value)}>
             <option value="">默认</option>{['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'].map((level) => <option key={level} value={level}>{level}</option>)}
           </select></label>}
+          {agentId && <SkillPicker key={JSON.stringify([agentId, skillRevision])} auth={auth} agentId={agentId}
+            disabled={!model || turns === null}
+            onInsert={name => setDraft(current => `${current}${current && !/\s$/.test(current) ? ' ' : ''}@skill:${name} `)} />}
           <label htmlFor="message">消息</label>
           <div className="composer-row">
             <textarea id="message" rows={2} value={draft} disabled={!model || turns === null}
