@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { api, chat, errorMessage, httpStatus, type Agent, type Auth, type History, type Session, type StreamEvent } from './api'
+import { api, chat, errorMessage, httpStatus, live, type Agent, type Auth, type History, type Session, type StreamEvent } from './api'
 
 type Turn = {
   key: number
@@ -17,7 +17,7 @@ const historyPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}/his
 
 let nextKey = 0
 
-// historyTurns 把保存的历史折成轮次：用户消息开一轮，其后的助手消息并进这一轮的回答
+// historyTurns 把保存的历史折成轮次：用户消息开一轮，其后的助手消息并进这一轮的回答。
 // 思考、工具与摘要等消息暂不展示
 function historyTurns(messages: History['messages']): Turn[] {
   const turns: Turn[] = []
@@ -49,16 +49,23 @@ export function Workspace({ auth }: { auth: Auth }) {
   // turns 为 null 表示当前会话的历史还没加载出来
   const [turns, setTurns] = useState<Turn[] | null>(null)
   const [generating, setGenerating] = useState(false)
+  // stale：当前会话可能有本端没看到的收尾（连接断过，或回答在后台完成），等轮询对齐
+  const [stale, setStale] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
   const [stopping, setStopping] = useState(false)
   const composing = useRef(false)
   const picked = useRef<Selection>(loadSelection())
   const restored = useRef(false)
-  // view 标识当前视图，每次切换 gen 递增：旧会话迟到的历史、流式事件和收尾全部作废
+  // view 标识当前视图。每次切换 gen 递增：旧会话迟到的历史、流式事件和收尾全部作废
   const view = useRef({ agent: '', id: '', gen: 0 })
-  // active 是当前视图在途的发送流，非空即生成中
+  const attach = useRef<AbortController | null>(null)
+  // active 是当前视图在途的流（发送与重新附着），非空即生成中
   const active = useRef(new Set<symbol>())
+  // seen 是服务端列表里出现过的会话。刚在本端建好的会话要等它上过列表，才相信“它不在列表里”
+  const seen = useRef(new Set<string>())
+  // loading 为真表示正在取当前会话的历史：取完会自己接着附着，对齐逻辑不必抢着出手
+  const loading = useRef(false)
 
   useEffect(() => {
     void api<{ agents: Agent[] }>('/api/agents', {}, auth).then(({ agents }) => {
@@ -70,7 +77,7 @@ export function Workspace({ auth }: { auth: Auth }) {
 
   useEffect(() => {
     void api<{ sessions: Session[] }>('/api/sessions', {}, auth).then(({ sessions }) => {
-      setSessions(sessions ?? [])
+      takeSessions(sessions ?? [])
     }).catch((error: unknown) => {
       if (!auth.signal.aborted) setError(errorMessage(error))
     })
@@ -95,9 +102,36 @@ export function Workspace({ auth }: { auth: Auth }) {
     return () => { selected = false }
   }, [agentId, auth])
 
+  // 有会话在生成时每 2 秒刷新列表：后台会话的生成状态靠它同步，断掉的附着也靠它重试
+  const watching = Boolean(sessions?.some((item) => item.running))
+  useEffect(() => {
+    if (!watching) return
+    const timer = setInterval(() => void refresh(), 2000)
+    return () => clearInterval(timer)
+  }, [watching])
+
+  // 列表变化后对齐当前会话：在别处被删了就换一个；服务端在生成而本端没在看就重新附着；
+  // 可能漏看了收尾而回答已结束就重取历史
+  useEffect(() => {
+    const { agent, id, gen } = view.current
+    if (!id || !sessions || turns === null || loading.current) return
+    const info = sessions.find((item) => item.id === id)
+    if (!info) {
+      if (seen.current.has(id)) open(agent, sessions.find((item) => item.agentId === agent)?.id ?? '')
+    } else if (!active.current.size && (info.running || stale)) {
+      if (info.running) void attachLive(gen, turns)
+      else void load(gen)
+    }
+  }, [sessions])
+
   const current = (gen: number) => view.current.gen === gen
 
   const patch = (key: number, change: Partial<Turn>) => setTurns((all) => all?.map((turn) => turn.key === key ? { ...turn, ...change } : turn) ?? null)
+
+  function takeSessions(list: Session[]) {
+    list.forEach((item) => seen.current.add(item.id))
+    setSessions(list)
+  }
 
   function remember(agent: string, id: string) {
     const sessions = { ...picked.current.sessions }
@@ -122,7 +156,7 @@ export function Workspace({ auth }: { auth: Auth }) {
   async function refresh() {
     try {
       const { sessions } = await api<{ sessions: Session[] }>('/api/sessions', {}, auth)
-      setSessions(sessions ?? [])
+      takeSessions(sessions ?? [])
     } catch {
       // 刷新失败不打扰，下一次轮询再试
     }
@@ -135,6 +169,7 @@ export function Workspace({ auth }: { auth: Auth }) {
   }
 
   function show(agent: string, id: string) {
+    attach.current?.abort()
     active.current.clear()
     const gen = ++view.current.gen
     view.current.agent = agent
@@ -143,7 +178,9 @@ export function Workspace({ auth }: { auth: Auth }) {
     remember(agent, id)
     setTurns(id ? null : [])
     setGenerating(false)
+    setStale(false)
     setError('')
+    loading.current = false
     if (id) void load(gen)
   }
 
@@ -157,23 +194,94 @@ export function Workspace({ auth }: { auth: Auth }) {
     open(id, mine.some((item) => item.id === wanted) ? wanted : mine[0]?.id ?? '')
   }
 
-  // load 取当前会话的历史
+  // load 取当前会话的历史；服务端还在生成就接着重新附着
   async function load(gen: number) {
     const id = view.current.id
     const since = nextKey
+    loading.current = true
     try {
       const data = await api<History>(historyPath(id), {}, auth)
       if (!current(gen)) return
       const base = historyTurns(data.messages)
       // 取历史期间新发出的消息接在后面
       setTurns((all) => [...base, ...(all?.filter((turn) => turn.key > since) ?? [])])
+      setStale(data.running)
       markRunning(id, data.running)
+      if (data.running) void attachLive(gen, base)
     } catch (error) {
       if (current(gen)) setError(errorMessage(error))
+    } finally {
+      if (current(gen)) loading.current = false
     }
   }
 
   const markRunning = (id: string, running: boolean) => setSessions((all) => all?.map((item) => item.id === id ? { ...item, running } : item) ?? all)
+
+  // attachLive 重新附着会话里正在进行的轮次：服务端先重放这一轮已产生的事件，再直播到它结束。
+  // 重放属于哪一轮要等首个事件到了再取一次历史才能确定：轮次开始到提问写进历史之间有间隔，
+  // 这期间取到的历史里还没有这一轮的提问
+  async function attachLive(gen: number, fallback: Turn[]) {
+    const id = view.current.id
+    attach.current?.abort()
+    const controller = new AbortController()
+    attach.current = controller
+    const own = track(gen)
+    const since = nextKey
+    let based = false
+    let rebasing = false
+    let ended = false
+    let key = 0
+    let reply = ''
+    const buffered: StreamEvent[] = []
+    const apply = (event: StreamEvent) => {
+      if (event.type !== 'text_delta') return
+      reply += event.content ?? ''
+      patch(key, { reply })
+    }
+    const rebase = async () => {
+      let base = fallback
+      try {
+        base = historyTurns((await api<History>(historyPath(id), {}, auth)).messages)
+      } catch {
+        // 取不到就沿用切换时的历史
+      }
+      if (ended || !current(gen)) return
+      based = true
+      if (!base.length) base = [...base, { key: ++nextKey, prompt: '', reply: '' }]
+      key = base.at(-1)!.key
+      // 本轮回答由重放重建；附着之后才发出的消息接在后面
+      setTurns((all) => [...base, ...(all?.filter((turn) => turn.key > since) ?? [])])
+      patch(key, { reply: '' })
+      buffered.forEach(apply)
+    }
+    const end = await live(auth, id, AbortSignal.any([auth.signal, controller.signal]), (event) => {
+      if (!current(gen)) return
+      if (based) apply(event)
+      else {
+        buffered.push(event)
+        // memory_recall 在提问写进历史之前就会发出，不能拿它定轮次
+        if (!rebasing && event.type !== 'memory_recall') {
+          rebasing = true
+          void rebase()
+        }
+      }
+    })
+    ended = true
+    untrack(gen, own)
+    if (end.kind === 'detached' || !current(gen)) return
+    // 连接断了：stale 保持，轮询负责重新附着
+    if (end.kind === 'closed') return
+    setStale(false)
+    if (based) {
+      if (end.kind === 'aborted') patch(key, { state: 'interrupted' })
+      else if (end.kind === 'error') patch(key, { state: 'failed', note: end.message })
+      else patch(key, { state: undefined, note: undefined })
+    } else if (end.kind === 'error') setError(end.message)
+    void refresh()
+    // 正常走完的轮次以保存的历史为准；没看到内容的出错轮次也重取一次，确认它有没有留下提问
+    const finished = end.kind === 'done' || end.kind === 'idle' || (end.kind === 'error' && !based)
+    if (finished && !active.current.size) void load(gen)
+  }
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -218,8 +326,8 @@ export function Workspace({ auth }: { auth: Auth }) {
         setError(end.message)
         void refresh()
       } else if (end.kind === 'closed') {
-        setError('回答中途断开')
-        void refresh()
+        // 轮次在后台继续，轮询负责重新附着
+        setStale(true)
       } else {
         if (end.kind === 'aborted') patch(key, { state: 'interrupted' })
         void refresh()
@@ -304,8 +412,8 @@ export function Workspace({ auth }: { auth: Auth }) {
         </section>
         <form className="composer" onSubmit={send}>
           {error && <p role="alert" className="error">{error}</p>}
-          {generating && <div className="generating">
-            <p role="status">正在回答…</p>
+          {(generating || stale) && <div className="generating">
+            <p role="status">{generating ? '正在回答…' : '连接中断，正在重连…'}</p>
             {sessionId && <button type="button" className="quiet" disabled={stopping} onClick={() => void stop()}>停止</button>}
           </div>}
           <label htmlFor="message">消息</label>
