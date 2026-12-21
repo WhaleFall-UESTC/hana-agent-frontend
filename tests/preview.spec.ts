@@ -9,7 +9,10 @@ async function mockAccount(page: Page) {
   await page.route('**/api/agents', (route) => route.fulfill({ json: { agents: [agent] } }))
   await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [] } }))
   await page.route('**/api/agents/a1', (route) => route.fulfill({ json: { agent: { ...agent, modelID: 'model' } } }))
-  await page.route('**/api/sessions', (route) => route.fulfill({ json: { session: { id: 's1' } } }))
+  await page.route('**/api/sessions', (route) => route.fulfill({
+    json: route.request().method() === 'POST' ? { session: { id: 's1', agentId: agent.id, title: '' } } : { sessions: [] },
+  }))
+  await page.route('**/api/sessions/s1/history', (route) => route.fulfill({ json: { messages: [], running: false } }))
   await page.route('**/api/kbs', (route) => route.fulfill({ status: 404, body: '404 page not found' }))
 }
 
@@ -206,7 +209,9 @@ test('中文输入法选词不发送，中文回答分段显示并可继续追�
   await composer.press('Enter')
   await expect(page.getByText('你好', { exact: true })).toBeVisible()
   await expect(page.getByText('请用中文问好', { exact: true })).toHaveCount(1)
-  await expect(composer).toBeDisabled()
+  // 生成中可以继续输入，用停止按钮结束
+  await expect(composer).toBeEnabled()
+  await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
   const finish = () => page.evaluate(() => (window as Window & { finishAnswer?: () => void }).finishAnswer!())
   await finish()
   await expect(page.getByText('你好，世界！')).toBeVisible()
