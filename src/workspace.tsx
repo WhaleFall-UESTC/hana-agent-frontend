@@ -51,6 +51,7 @@ export function Workspace({ auth }: { auth: Auth }) {
   const [generating, setGenerating] = useState(false)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState('')
+  const [stopping, setStopping] = useState(false)
   const composing = useRef(false)
   const picked = useRef<Selection>(loadSelection())
   const restored = useRef(false)
@@ -198,7 +199,7 @@ export function Workspace({ auth }: { auth: Auth }) {
           setSessions((all) => [...all ?? [], { ...session, running: true }])
         }
       } else if (current(gen)) markRunning(id, true)
-      const end = await chat(auth, id, { message: prompt, mode: 'queue' }, auth.signal, (event) => {
+      const end = await chat(auth, id, { message: prompt, mode: generating ? 'preempt' : 'queue' }, auth.signal, (event) => {
         if (event.type !== 'text_delta') return
         reply += event.content ?? ''
         if (current(gen)) patch(key, { reply })
@@ -225,6 +226,18 @@ export function Workspace({ auth }: { auth: Auth }) {
       }
     } finally {
       untrack(gen, own)
+    }
+  }
+
+  async function stop() {
+    if (!sessionId) return
+    setStopping(true)
+    try {
+      await api(`/api/sessions/${encodeURIComponent(sessionId)}/stop`, { method: 'POST' }, auth)
+    } catch (error) {
+      if (!auth.signal.aborted) setError(errorMessage(error))
+    } finally {
+      if (!auth.signal.aborted) setStopping(false)
     }
   }
 
@@ -291,7 +304,10 @@ export function Workspace({ auth }: { auth: Auth }) {
         </section>
         <form className="composer" onSubmit={send}>
           {error && <p role="alert" className="error">{error}</p>}
-          {generating && <p role="status">正在回答…</p>}
+          {generating && <div className="generating">
+            <p role="status">正在回答…</p>
+            {sessionId && <button type="button" className="quiet" disabled={stopping} onClick={() => void stop()}>停止</button>}
+          </div>}
           <label htmlFor="message">消息</label>
           <div className="composer-row">
             <textarea id="message" rows={2} value={draft} disabled={!model || turns === null}
@@ -303,7 +319,7 @@ export function Workspace({ auth }: { auth: Auth }) {
                 event.preventDefault()
                 event.currentTarget.form?.requestSubmit()
               }} />
-            <button type="submit" disabled={!model || turns === null || !draft.trim()}>发送</button>
+            <button type="submit" disabled={!model || turns === null || !draft.trim()}>{generating ? '打断并发送' : '发送'}</button>
           </div>
         </form>
       </div>
