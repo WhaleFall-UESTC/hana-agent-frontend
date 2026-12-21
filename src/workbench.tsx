@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api, errorMessage, isInitialUser, type Agent, type Auth, type User } from './api'
 import { Avatar, displayNameOf, timezoneLabel } from './avatar'
+import { MemoryManager } from './memory'
 
 export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
   const [agents, setAgents] = useState<Agent[] | null>(null)
@@ -60,6 +61,13 @@ export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
           <a className="button-like quiet" href="#/chat">进入对话</a>
         </li>)}
       </ul>}
+    </section>
+
+    <section className="panel" aria-label="记忆">
+      <div className="section-header">
+        <h2>记忆</h2>
+      </div>
+      <MemoryManager auth={auth} />
     </section>
 
     <section className="panel" aria-label="知识库">

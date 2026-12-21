@@ -11,6 +11,7 @@ type Tool = {
   files: SharedFile[]
 }
 export type Message = Tool | { type: 'text' | 'thinking' | 'summary' | 'developer'; content: string }
+  | { type: 'recall'; count: number }
 
 function shareFiles(details: unknown): SharedFile[] {
   if (!details || typeof details !== 'object' || !('type' in details) || details.type !== 'share'
@@ -39,6 +40,9 @@ export function appendEvent(messages: Message[], event: StreamEvent): Message[] 
     case 'summary':
     case 'developer':
       return [...messages, { type: event.type, content }]
+    case 'memory_recall':
+      // 服务端只在命中数大于 0 时发这个事件；徽标随轮次留存在消息流里
+      return event.count ? [...messages, { type: 'recall', count: event.count }] : messages
     case 'tool_call':
     case 'tool_start':
     case 'tool_delta':
@@ -133,5 +137,7 @@ export function MessageView({ message, running }: { message: Message; running: b
       return <details className="message-detail summary-message"><summary>会话摘要</summary><p>{message.content}</p></details>
     case 'developer':
       return <p className="developer-message">开发者通知 · {message.content}</p>
+    case 'recall':
+      return <p className="recall-badge">想起了 {message.count} 条往日对话</p>
   }
 }
