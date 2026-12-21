@@ -81,6 +81,13 @@ label { display: grid; gap: .35rem; font-weight: 600; }
 .composer { position: sticky; bottom: 0; display: grid; gap: .4rem; background: #f4f6fb; padding: .8rem 0 max(1rem, env(safe-area-inset-bottom)); }
 .composer-row { display: flex; align-items: flex-end; gap: .6rem; }
 textarea { resize: vertical; }
+.settings { padding: 1rem; margin-bottom: 1rem; background: white; border: 1px solid var(--border); border-radius: 1rem; }
+.settings form { display: grid; gap: .8rem; }
+.settings .check { display: flex; align-items: center; gap: .5rem; }
+.settings .check input { width: auto; min-height: auto; }
+.settings-actions { display: flex; gap: .5rem; }
+.agent-card { padding: .8rem 0; border-bottom: 1px solid var(--border); }
+.settings fieldset { border: 1px solid var(--border); border-radius: 8px; display: grid; gap: .6rem; }
 
 @media (max-width: 640px) {
   .topnav { order: 3; width: 100%; margin-right: 0; }
