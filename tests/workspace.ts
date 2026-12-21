@@ -18,6 +18,7 @@ export async function mockWorkspace(page: Page, sessions: SessionRow[], historie
   await page.route('**/api/auth/me', (route) => route.fulfill({ json: { user } }))
   await page.route('**/api/agents', (route) => route.fulfill({ json: { agents } }))
   await page.route('**/api/agents/*', (route) => route.fulfill({ json: { agent: { modelID: 'model' } } }))
+  await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [] } }))
   await page.route('**/api/sessions', (route) => {
     if (route.request().method() !== 'POST') return route.fulfill({ json: { sessions } })
     const created = row('s1', 'a1', '')

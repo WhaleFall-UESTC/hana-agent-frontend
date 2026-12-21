@@ -2,9 +2,23 @@ import { EventSourceParserStream } from 'eventsource-parser/stream'
 
 export const tokenKey = 'hana_token'
 
-export type User = { username: string; displayName: string }
+export type User = {
+  id?: number
+  username: string
+  displayName: string
+  avatarUrl?: string
+  timezone?: string
+  createdAt?: string
+}
 export type Agent = { id: string; name: string }
-export type Auth = { token: string; signal: AbortSignal; expire: (token: string) => void }
+export type Auth = {
+  token: string
+  epoch: number
+  signal: AbortSignal
+  expire: (token: string) => void
+  replaceToken: (newToken: string) => void
+}
+export type RequestOptions = RequestInit & { skipRenew?: boolean }
 export type Session = { id: string; agentId: string; title: string; running?: boolean }
 export type History = { messages: { role: string; content: string }[]; running: boolean }
 
@@ -16,30 +30,46 @@ export type StreamEnd =
   | { kind: 'done' | 'aborted' | 'idle' | 'closed' | 'detached' }
   | { kind: 'error'; message: string }
 
-async function request(path: string, options: RequestInit, auth?: Auth): Promise<Response> {
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+export function isInitialUser(user: User | null | undefined): boolean {
+  return typeof user?.id === 'number' && user.id > 0 && user.id <= 2
+}
+
+async function request(path: string, options: RequestOptions, auth?: Auth): Promise<Response> {
+  const { skipRenew, ...init } = options
+  const sentEpoch = auth?.epoch
   auth?.signal.throwIfAborted()
-  const headers = new Headers(options.headers)
-  if (options.body) headers.set('Content-Type', 'application/json')
+  const headers = new Headers(init.headers)
+  if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json')
   if (auth) headers.set('Authorization', `Bearer ${auth.token}`)
-  const response = await fetch(path, { ...options, headers, signal: auth?.signal ?? options.signal })
+  const response = await fetch(path, { ...init, headers, signal: auth?.signal ?? init.signal })
   auth?.signal.throwIfAborted()
   if (auth && response.status === 401) {
-    auth.expire(auth.token)
-    auth.signal.throwIfAborted()
+    // 改密前发出的旧请求返回 401 时，凭证代次已推进，不能把新会话踢下线
+    if (auth.epoch === sentEpoch) {
+      auth.expire(auth.token)
+      auth.signal.throwIfAborted()
+    }
+    throw new ApiError('登录凭证已更新，请重试', 401)
   }
   if (!response.ok) {
     const data = await response.json().catch(() => null)
-    throw Object.assign(new Error(data?.error || `请求失败（${response.status}）`), { status: response.status })
+    throw new ApiError(data?.error || `请求失败（${response.status}）`, response.status)
   }
   const renewed = response.headers.get('X-New-Token')
-  if (auth && renewed) {
+  if (auth && !skipRenew && renewed && auth.epoch === sentEpoch) {
     if (localStorage.getItem(tokenKey) === auth.token) localStorage.setItem(tokenKey, renewed)
     auth.token = renewed
   }
   return response
 }
 
-export async function api<T>(path: string, options: RequestInit = {}, auth?: Auth): Promise<T> {
+export async function api<T>(path: string, options: RequestOptions = {}, auth?: Auth): Promise<T> {
   const response = await request(path, options, auth)
   const data: T = await response.json()
   const signal = auth?.signal ?? options.signal
@@ -47,12 +77,7 @@ export async function api<T>(path: string, options: RequestInit = {}, auth?: Aut
   return data
 }
 
-// httpStatus 取请求失败时的状态码；网络错误没有状态码
-export function httpStatus(error: unknown) {
-  return (error as { status?: number } | null)?.status
-}
-
-// stream 读完一条 SSE 流，把非终结事件交给 onEvent，返回收尾方式。
+// stream 读完一条 SSE 流，把非终结事件交给 onEvent，返回收尾方式
 // 直播接口在没有进行中的轮次时回一段 JSON（idle）；对话接口这样回就是服务异常
 async function stream(path: string, options: RequestInit, auth: Auth, signal: AbortSignal, idleIsNormal: boolean, onEvent: (event: StreamEvent) => void): Promise<StreamEnd> {
   let response: Response
@@ -82,7 +107,7 @@ async function stream(path: string, options: RequestInit, auth: Auth, signal: Ab
 }
 
 // chat 发送一条消息并读完这一轮的流。mode 为 preempt 时打断正在进行的轮次
-export function chat(auth: Auth, sessionId: string, body: { message: string; mode: 'queue' | 'preempt' }, signal: AbortSignal, onEvent: (event: StreamEvent) => void) {
+export function chat(auth: Auth, sessionId: string, body: { message: string; mode?: 'preempt'; modelId?: string; thinkingLevel?: string }, signal: AbortSignal, onEvent: (event: StreamEvent) => void) {
   return stream(`/api/sessions/${encodeURIComponent(sessionId)}/chat`, {
     method: 'POST', body: JSON.stringify(body), headers: { Accept: 'text/event-stream' },
   }, auth, signal, false, onEvent)
@@ -92,6 +117,46 @@ export function chat(auth: Auth, sessionId: string, body: { message: string; mod
 export function live(auth: Auth, sessionId: string, signal: AbortSignal, onEvent: (event: StreamEvent) => void) {
   return stream(`/api/sessions/${encodeURIComponent(sessionId)}/stream`, { headers: { Accept: 'text/event-stream' } }, auth, signal, true, onEvent)
 }
+
+export type ObsSession = { id: string; title: string; updatedAt: string }
+
+export type ObsTokens = { input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
+
+export type TraceSummary = {
+  id: string
+  sessionId: string
+  startedAt: string
+  endedAt: string
+  durationMs: number
+  running: boolean
+  turns: number
+  llmCalls: number
+  toolCalls: number
+  hasError: boolean
+  models: string[]
+  tokens: ObsTokens
+}
+
+export type TraceSpan = {
+  id: string
+  parentId?: string
+  type: string
+  name: string
+  startTime: string
+  endTime: string
+  inputs?: unknown
+  outputs?: unknown
+  error?: string
+  isError?: boolean
+  children?: TraceSpan[]
+}
+
+export type TraceDetail = {
+  trace: { id: string; sessionId: string; startedAt: string; root: TraceSpan }
+  summary: TraceSummary
+}
+
+export type TracePage = { traces: TraceSummary[] }
 
 export function errorMessage(error: unknown) {
   if (error instanceof TypeError) return '无法连接服务，请稍后再试'
