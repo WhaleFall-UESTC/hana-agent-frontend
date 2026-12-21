@@ -6,11 +6,12 @@ import { ModelConnections } from './model-connections'
 import { timezoneLabel } from './avatar'
 import { AgentKnowledge } from './agent-knowledge'
 import { Terminal } from './terminal'
+import { appendEvent, historyMessages, MessageView, type Message } from './messages'
 
 type Turn = {
   key: number
   prompt: string
-  reply: string
+  messages: Message[]
   // state 只出现在本端看着结束的轮次上：interrupted 被停止或被插队中止，failed 出错
   state?: 'interrupted' | 'failed'
   note?: string
@@ -26,16 +27,14 @@ const historyPath = (id: string) => `/api/sessions/${encodeURIComponent(id)}/his
 
 let nextKey = 0
 
-// historyTurns 把保存的历史折成轮次：用户消息开一轮，其后的助手消息并进这一轮的回答
-// 思考、工具与摘要等消息暂不展示
 function historyTurns(messages: History['messages']): Turn[] {
   const turns: Turn[] = []
-  for (const { role, content } of messages) {
-    if (role === 'user') turns.push({ key: ++nextKey, prompt: content, reply: '' })
-    else if (role === 'assistant' && content) {
-      if (!turns.length) turns.push({ key: ++nextKey, prompt: '', reply: '' })
+  for (const entry of messages) {
+    if (entry.role === 'user') turns.push({ key: ++nextKey, prompt: entry.content, messages: [] })
+    else {
+      if (!turns.length) turns.push({ key: ++nextKey, prompt: '', messages: [] })
       const turn = turns.at(-1)!
-      turn.reply += `${turn.reply ? '\n\n' : ''}${content}`
+      turn.messages = historyMessages(turn.messages, entry)
     }
   }
   return turns
@@ -274,12 +273,13 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
     let rebasing = false
     let ended = false
     let key = 0
-    let reply = ''
+    let messages: Message[] = []
     const buffered: StreamEvent[] = []
     const apply = (event: StreamEvent) => {
-      if (event.type !== 'text_delta') return
-      reply += event.content ?? ''
-      patch(key, { reply })
+      const next = appendEvent(messages, event)
+      if (next === messages) return
+      messages = next
+      patch(key, { messages })
     }
     const rebase = async () => {
       let base = fallback
@@ -290,11 +290,11 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
       }
       if (ended || !current(gen)) return
       based = true
-      if (!base.length) base = [...base, { key: ++nextKey, prompt: '', reply: '' }]
+      if (!base.length) base = [...base, { key: ++nextKey, prompt: '', messages: [] }]
       key = base.at(-1)!.key
       // 本轮回答由重放重建；附着之后才发出的消息接在后面
       setTurns((all) => [...base, ...(all?.filter((turn) => turn.key > since) ?? [])])
-      patch(key, { reply: '' })
+      patch(key, { messages: [] })
       buffered.forEach(apply)
     }
     const end = await live(auth, id, AbortSignal.any([auth.signal, controller.signal]), (event) => {
@@ -402,8 +402,8 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
     setError('')
     const key = ++nextKey
     const own = track(gen)
-    setTurns((all) => [...all ?? [], { key, prompt, reply: '' }])
-    let reply = ''
+    setTurns((all) => [...all ?? [], { key, prompt, messages: [] }])
+    let messages: Message[] = []
     const options = { ...(modelOverride && { modelId: modelOverride }), ...(thinking && { thinkingLevel: thinking }) }
     setModelOverride('')
     setThinking('')
@@ -420,9 +420,11 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
         }
       } else if (current(gen)) markRunning(id, true)
       const end = await chat(auth, id, { message: prompt, ...(generating && { mode: 'preempt' as const }), ...options }, auth.signal, (event) => {
-        if (event.type !== 'text_delta') return
-        reply += event.content ?? ''
-        if (current(gen)) patch(key, { reply })
+        if (!current(gen)) return
+        const next = appendEvent(messages, event)
+        if (next === messages) return
+        messages = next
+        patch(key, { messages })
       })
       if (end.kind === 'detached') return
       if (!current(gen)) {
@@ -431,7 +433,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
       }
       if (end.kind === 'error') {
         // 一个字都没回：当作没发出去，恢复输入
-        if (!reply) {
+        if (!messages.some(message => message.type === 'tool' || message.content)) {
           setTurns((all) => all?.filter((turn) => turn.key !== key) ?? null)
           setDraft(prompt)
         }
@@ -530,9 +532,9 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
           {agentId && turns === null && !error && <p role="status">正在加载会话…</p>}
           {agentId && model === null && !error && <p role="status">正在检查模型…</p>}
           {model === '' && <p>这个智能体没有可用模型。请在模型池添加模型，然后在智能体设置中选用。</p>}
-          {turns?.map(({ key, prompt, reply, state, note }) => <div className="turn" key={key}>
+          {turns?.map(({ key, prompt, messages, state, note }) => <div className="turn" key={key}>
             {prompt && <p className="prompt">{prompt}</p>}
-            {reply && <p className="reply">{reply}</p>}
+            {messages.map((message, index) => <MessageView key={index} message={message} running={generating && !state} />)}
             {state === 'interrupted' && <p className="note">已中断</p>}
             {state === 'failed' && <p className="note error">{note}</p>}
           </div>)}

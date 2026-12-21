@@ -20,9 +20,17 @@ export type Auth = {
 }
 export type RequestOptions = RequestInit & { skipRenew?: boolean }
 export type Session = { id: string; agentId: string; title: string; running?: boolean }
-export type History = { messages: { role: string; content: string }[]; running: boolean }
-
-export type StreamEvent = { type: string; content?: string }
+export type MessagePart = { type: string; content?: string; name?: string; toolCallId?: string }
+export type HistoryMessage = Omit<MessagePart, 'type'> & {
+  role: string
+  content: string
+  thinking?: string
+  parts?: MessagePart[]
+  details?: unknown
+  isError?: boolean
+}
+export type History = { messages: HistoryMessage[]; running: boolean }
+export type StreamEvent = MessagePart & { details?: unknown; isError?: boolean }
 
 // 流的收尾：done 正常结束；aborted 被停止或被插队中止；idle 订阅时已没有进行中的轮次；
 // closed 没收到终结事件连接就断了，轮次还在后台；detached 本端断开；error 带失败原因
