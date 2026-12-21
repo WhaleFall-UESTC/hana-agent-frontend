@@ -80,6 +80,9 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
         <h1>对话预览</h1>
         <p className="muted-meta">时区：{timezoneLabel(user)}</p>
       </div>
+      {/* 新开页查看本会话调用链路，不打断当前对话 */}
+      {sessionId && <a className="button-like quiet" target="_blank" rel="noopener"
+        href={`#/observability?session=${encodeURIComponent(sessionId)}`}>调用链路</a>}
       {Boolean(agents?.length) && <label className="agent-picker">智能体
         <select value={agentId} onChange={(event) => choose(event.currentTarget.value)} disabled={sending}>
           <option value="">请选择</option>

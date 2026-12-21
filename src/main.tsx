@@ -6,16 +6,19 @@ import { ProfileView } from './profile'
 import { UsersView } from './users'
 import { WorkbenchView } from './workbench'
 import { Workspace } from './workspace'
+import { ObsView } from './observability'
 import './style.css'
 
-type View = 'chat' | 'workbench' | 'profile' | 'users'
+type View = 'chat' | 'workbench' | 'profile' | 'users' | 'observability'
 type Account = { key: number; user: User; auth: Auth }
 
 function readView(): View {
-  switch (window.location.hash) {
-    case '#/workbench': return 'workbench'
-    case '#/profile': return 'profile'
-    case '#/users': return 'users'
+  const path = window.location.hash.slice(2).split('?')[0]
+  switch (path) {
+    case 'workbench': return 'workbench'
+    case 'profile': return 'profile'
+    case 'users': return 'users'
+    case 'observability': return 'observability'
     default: return 'chat'
   }
 }
@@ -125,6 +128,8 @@ function App() {
         return <ProfileView key={active.key} auth={active.auth} user={active.user} onUserChange={(update) => updateUser(active.auth, update)} />
       case 'users':
         return <UsersView key={active.key} auth={active.auth} user={active.user} />
+      case 'observability':
+        return <ObsView key={active.key} auth={active.auth} />
       default:
         return <Workspace key={active.key} auth={active.auth} user={active.user} />
     }
@@ -138,6 +143,7 @@ function App() {
           <nav className="topnav" aria-label="主导航">
             <a href="#/chat" aria-current={view === 'chat' ? 'page' : undefined}>对话</a>
             <a href="#/workbench" aria-current={view === 'workbench' ? 'page' : undefined}>工作台</a>
+            <a href="#/observability" aria-current={view === 'observability' ? 'page' : undefined}>可观测</a>
             {isInitialUser(account.user) && <a href="#/users" aria-current={view === 'users' ? 'page' : undefined}>用户管理</a>}
           </nav>
           <div className="account">
