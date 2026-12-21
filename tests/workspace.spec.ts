@@ -51,7 +51,9 @@ test('部分上传失败并保留草稿，切换后忽略迟到的上传', async
     const original = window.fetch.bind(window)
     let count = 0
     window.fetch = async (url, options) => {
-      if (url === '/api/agents/a' && options?.method === 'PUT') return new Response('{}')
+      if (url === '/api/agents/a' && options?.method === 'PUT') {
+        return new Promise(resolve => Object.assign(window, { finishBinding: () => resolve(new Response('{}')) }))
+      }
       if (String(url).endsWith('/upload')) {
         count++
         if (count === 1) return new Response(JSON.stringify({ path: '/tmp/upload/中文 名.txt' }))
@@ -83,6 +85,9 @@ test('部分上传失败并保留草稿，切换后忽略迟到的上传', async
   await setFiles(['late.txt'])
   await page.waitForFunction(() => 'finishUpload' in window)
   await page.getByRole('combobox', { name: '工作区' }).selectOption('w2')
+  await expect(page.locator('input[type=file]')).toBeDisabled()
+  await page.evaluate(() => (window as unknown as { finishBinding: () => void }).finishBinding())
+  await expect(page.locator('input[type=file]')).toBeEnabled()
   await page.evaluate(() => (window as unknown as { finishUpload: () => void }).finishUpload())
   await expect(page.getByRole('textbox', { name: '消息' })).not.toHaveValue(/late.txt/)
 })
