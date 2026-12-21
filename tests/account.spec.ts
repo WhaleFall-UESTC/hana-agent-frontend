@@ -40,6 +40,7 @@ async function mockCommon(page: Page, agents = [{ id: 'a1', name: '写作助手'
   await page.route('**/api/agents', (route) => route.fulfill({ json: { agents } }))
   await page.route('**/api/agents/a1', (route) => route.fulfill({ json: { agent: { id: 'a1', name: '写作助手', modelID: 'model' } } }))
   await page.route('**/api/avatars/**', (route) => route.fulfill({ contentType: 'image/png', body: tinyPng }))
+  await page.route('**/api/kbs', (route) => route.fulfill({ status: 404, body: '404 page not found' }))
 }
 
 async function loginAs(page: Page, user: MockUser, token: string, path = '/preview/') {
