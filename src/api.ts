@@ -90,6 +90,46 @@ export async function answer(auth: Auth, sessionId: string, message: string, app
   throw new Error('回答中途断开')
 }
 
+export type ObsSession = { id: string; title: string; updatedAt: string }
+
+export type ObsTokens = { input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
+
+export type TraceSummary = {
+  id: string
+  sessionId: string
+  startedAt: string
+  endedAt: string
+  durationMs: number
+  running: boolean
+  turns: number
+  llmCalls: number
+  toolCalls: number
+  hasError: boolean
+  models: string[]
+  tokens: ObsTokens
+}
+
+export type TraceSpan = {
+  id: string
+  parentId?: string
+  type: string
+  name: string
+  startTime: string
+  endTime: string
+  inputs?: unknown
+  outputs?: unknown
+  error?: string
+  isError?: boolean
+  children?: TraceSpan[]
+}
+
+export type TraceDetail = {
+  trace: { id: string; sessionId: string; startedAt: string; root: TraceSpan }
+  summary: TraceSummary
+}
+
+export type TracePage = { traces: TraceSummary[] }
+
 export function errorMessage(error: unknown) {
   if (error instanceof TypeError) return '无法连接服务，请稍后再试'
   return error instanceof Error ? error.message : '请求失败，请稍后再试'
