@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { api, errorMessage, isInitialUser, tokenKey, type Auth, type User } from './api'
 import { Avatar, displayNameOf } from './avatar'
+import { KnowledgeView } from './knowledge-view'
 import { ProfileView } from './profile'
 import { UsersView } from './users'
 import { WorkbenchView } from './workbench'
@@ -9,7 +10,7 @@ import { Workspace } from './workspace'
 import { ObsView } from './observability'
 import './style.css'
 
-type View = 'chat' | 'workbench' | 'profile' | 'users' | 'observability'
+type View = 'chat' | 'workbench' | 'profile' | 'users' | 'knowledge' | 'observability'
 type Account = { key: number; user: User; auth: Auth }
 
 function readView(): View {
@@ -18,6 +19,7 @@ function readView(): View {
     case 'workbench': return 'workbench'
     case 'profile': return 'profile'
     case 'users': return 'users'
+    case 'knowledge': return 'knowledge'
     case 'observability': return 'observability'
     default: return 'chat'
   }
@@ -128,6 +130,8 @@ function App() {
         return <ProfileView key={active.key} auth={active.auth} user={active.user} onUserChange={(update) => updateUser(active.auth, update)} />
       case 'users':
         return <UsersView key={active.key} auth={active.auth} user={active.user} />
+      case 'knowledge':
+        return <KnowledgeView key={active.key} auth={active.auth} />
       case 'observability':
         return <ObsView key={active.key} auth={active.auth} />
       default:

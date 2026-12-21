@@ -61,5 +61,13 @@ export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
         </li>)}
       </ul>}
     </section>
+
+    <section className="panel" aria-label="知识库">
+      <div className="section-header">
+        <h2>知识库</h2>
+        <a className="button-like quiet" href="#/knowledge">管理知识库</a>
+      </div>
+      <p className="muted-meta">上传文档并试搜，确认能检索到需要的内容后，在对话页为智能体绑定。</p>
+    </section>
   </main>
 }
