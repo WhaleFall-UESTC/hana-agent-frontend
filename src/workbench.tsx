@@ -25,6 +25,7 @@ export function WorkbenchView({ auth, user }: { auth: Auth; user: User }) {
   return <main className="page">
     <div className="page-header">
       <h1>工作台</h1>
+      <a className="button-like quiet" href="#/observability">调用链路</a>
     </div>
 
     <section className="panel account-card" aria-label="当前账号">
