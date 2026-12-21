@@ -37,10 +37,10 @@ export async function api<T>(path: string, options: RequestInit = {}, auth?: Aut
   return data
 }
 
-export async function answer(auth: Auth, sessionId: string, message: string, append: (text: string) => void) {
+export async function answer(auth: Auth, sessionId: string, message: string, append: (text: string) => void, options: { modelId?: string; thinkingLevel?: string } = {}) {
   const response = await request(`/api/sessions/${encodeURIComponent(sessionId)}/chat`, {
     method: 'POST',
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, ...options }),
     headers: { Accept: 'text/event-stream' },
   }, auth)
   if (!response.body || !response.headers.get('Content-Type')?.startsWith('text/event-stream')) {
