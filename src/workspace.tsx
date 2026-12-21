@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { answer, api, ApiError, errorMessage, type Agent, type Auth, type User } from './api'
 import { timezoneLabel } from './avatar'
+import { AgentKnowledge } from './agent-knowledge'
 import { Terminal } from './terminal'
 
 type Turn = { prompt: string; reply: string }
@@ -181,6 +182,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
         </select>
       </label>}
     </div>
+    <AgentKnowledge auth={auth} agentId={agentId} />
     <section className="transcript" aria-label="对话消息">
       {!error && !agents && <p role="status">正在加载智能体…</p>}
       {agents?.length === 0 && <p>暂无智能体。请先在<a href="/">旧版工作台</a>创建一个。</p>}

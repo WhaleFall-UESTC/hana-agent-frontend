@@ -10,6 +10,7 @@ async function mockAccount(page: Page) {
   await page.route('**/api/workspaces', (route) => route.fulfill({ json: { workspaces: [] } }))
   await page.route('**/api/agents/a1', (route) => route.fulfill({ json: { agent: { ...agent, modelID: 'model' } } }))
   await page.route('**/api/sessions', (route) => route.fulfill({ json: { session: { id: 's1' } } }))
+  await page.route('**/api/kbs', (route) => route.fulfill({ status: 404, body: '404 page not found' }))
 }
 
 async function login(page: Page) {
