@@ -290,3 +290,140 @@ test('试搜区分命中、无结果和请求失败，删除文档后不再出�
   await button.click()
   await expect(search.getByRole('status')).toHaveText('没有找到相关内容。')
 })
+
+test('保存向量、重排和文档解析配置，密钥不明文显示', async ({ page }) => {
+  const state = await mockBackend(page, ['产品手册'])
+  const secrets = ['sk-embed-secret', 'sk-rerank-secret', 'mineru-token']
+  await login(page, '/preview/#/knowledge')
+  await page.getByRole('button', { name: '配置检索模型' }).click()
+  await expect(page.getByRole('heading', { name: '检索模型配置' })).toBeVisible()
+  const embeddingKey = page.getByLabel('向量 API Key')
+  await expect(embeddingKey).toHaveAttribute('type', 'password')
+  await expect(embeddingKey).toHaveAttribute('placeholder', '可选')
+
+  await page.getByLabel('向量接口地址').fill('https://api.siliconflow.cn/v1')
+  await page.getByLabel('向量模型名').fill('BAAI/bge-m3')
+  await embeddingKey.fill(secrets[0])
+  await page.getByLabel('重排模型名').fill('BAAI/bge-reranker-v2-m3')
+  await page.getByLabel('重排 API Key').fill(secrets[1])
+  await page.getByLabel('重排权重').fill('0.5')
+  await page.getByLabel('MinerU API Token').fill(secrets[2])
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect(page.getByText('配置已保存')).toBeVisible()
+  expect(state.modelPuts).toEqual([{
+    embeddingBaseUrl: 'https://api.siliconflow.cn/v1', embeddingModel: 'BAAI/bge-m3', embeddingApiKey: secrets[0],
+    rerankBaseUrl: '', rerankModel: 'BAAI/bge-reranker-v2-m3', rerankApiKey: secrets[1], rerankWeight: 0.5,
+    searchThreshold: 0, mineruApiKey: secrets[2],
+  }])
+
+  // 保存后密钥只留在服务端：输入框清空，页面文字里也没有明文
+  const passwordInputs = page.locator('input[type="password"]')
+  await expect(passwordInputs).toHaveCount(3)
+  for (const input of await passwordInputs.all()) expect(await input.inputValue()).toBe('')
+  const shown = await page.locator('body').innerText()
+  for (const secret of secrets) expect(shown).not.toContain(secret)
+  await expect(embeddingKey).toHaveAttribute('placeholder', '已保存，留空保持不变')
+
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect.poll(() => state.modelPuts.length).toBe(2)
+  expect(state.modelPuts[1]).toMatchObject({ embeddingApiKey: '', rerankApiKey: '', mineruApiKey: '' })
+
+  state.configError = 'embeddingBaseUrl: host is not allowed'
+  await embeddingKey.fill('sk-retry-secret')
+  await page.getByRole('button', { name: '保存配置' }).click()
+  await expect(page.getByRole('alert')).toHaveText('embeddingBaseUrl: host is not allowed')
+  await expect(embeddingKey).toHaveValue('sk-retry-secret')
+  await expect(page.getByLabel('向量模型名')).toHaveValue('BAAI/bge-m3')
+
+  await page.reload()
+  await page.getByRole('button', { name: '配置检索模型' }).click()
+  await expect(embeddingKey).toHaveValue('')
+  await expect(embeddingKey).toHaveAttribute('placeholder', '已保存，留空保持不变')
+  await expect(page.getByLabel('向量模型名')).toHaveValue('BAAI/bge-m3')
+  await expect(page.getByLabel('重排权重')).toHaveValue('0.5')
+
+  await page.getByRole('link', { name: '全部知识库' }).click()
+  await openKnowledgeBase(page, '产品手册')
+  await expect(page.getByRole('region', { name: '试搜' })).not.toContainText('未配置向量模型')
+})
+
+test('为智能体绑定和解绑知识库，刷新后保持，切换智能体互不影响', async ({ page }) => {
+  const state = await mockBackend(page, ['产品手册', '内部规范'])
+  await login(page, '/preview/#/chat')
+  const bar = page.getByRole('region', { name: '知识库' })
+  const picker = page.getByRole('combobox', { name: '智能体' })
+  await expect(bar).toContainText('选择智能体后可为它绑定')
+  await picker.selectOption('a1')
+  const product = bar.getByRole('checkbox', { name: '产品手册' })
+  const policy = bar.getByRole('checkbox', { name: '内部规范' })
+  await expect(product).not.toBeChecked()
+  await product.check()
+  await expect(bar.getByRole('status')).toHaveText('已保存，下一轮对话生效')
+
+  await picker.selectOption('a2')
+  await expect(product).not.toBeChecked()
+  await expect(policy).not.toBeChecked()
+  await policy.check()
+  await expect(bar.getByRole('status')).toHaveText('已保存，下一轮对话生效')
+  expect(state.agentPuts).toEqual([{ agent: 'a1', kbIds: ['kb1'] }, { agent: 'a2', kbIds: ['kb2'] }])
+
+  await picker.selectOption('a1')
+  await expect(product).toBeChecked()
+  await expect(policy).not.toBeChecked()
+  await page.reload()
+  await picker.selectOption('a1')
+  await expect(product).toBeChecked()
+  await expect(policy).not.toBeChecked()
+
+  await product.uncheck()
+  await expect(bar.getByRole('status')).toHaveText('已保存，下一轮对话生效')
+  expect(state.bindings).toEqual({ a1: [], a2: ['kb2'] })
+
+  state.bindingError = 'internal error'
+  await product.check()
+  await expect(bar.getByRole('alert')).toHaveText('internal error')
+  await expect(product).not.toBeChecked()
+})
+
+test('绑定保存途中切换智能体，迟到的结果不会串到另一个智能体', async ({ page }) => {
+  const state = await mockBackend(page, ['产品手册'])
+  const gate = deferred()
+  state.bindingGate = gate.promise
+  await login(page, '/preview/#/chat')
+  const bar = page.getByRole('region', { name: '知识库' })
+  const picker = page.getByRole('combobox', { name: '智能体' })
+  await picker.selectOption('a1')
+  await bar.getByRole('checkbox', { name: '产品手册' }).check()
+  await expect(bar.getByRole('status')).toHaveText('正在保存…')
+
+  await picker.selectOption('a2')
+  const product = bar.getByRole('checkbox', { name: '产品手册' })
+  await expect(product).toBeEnabled()
+  gate.resolve()
+  await expect(product).not.toBeChecked()
+  await expect(bar.getByRole('alert')).toHaveCount(0)
+  await expect(bar.getByRole('status')).toHaveCount(0)
+  expect(state.bindings).toEqual({ a1: ['kb1'], a2: [] })
+
+  await product.check()
+  await expect(bar.getByRole('status')).toHaveText('已保存，下一轮对话生效')
+  expect(state.bindings.a2).toEqual(['kb1'])
+})
+
+test('手机宽度下知识库各面板与对话页的绑定栏无横向溢出', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await mockBackend(page, ['产品手册'])
+  await login(page, '/preview/#/knowledge')
+  const overflow = () => page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+  expect(await overflow(), '知识库列表').toBe(false)
+  await page.getByRole('button', { name: '配置检索模型' }).click()
+  await expect(page.getByRole('heading', { name: '检索模型配置' })).toBeVisible()
+  expect(await overflow(), '检索模型配置').toBe(false)
+  await page.getByRole('link', { name: '全部知识库' }).click()
+  await openKnowledgeBase(page, '产品手册')
+  expect(await overflow(), '知识库详情').toBe(false)
+  await page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '对话' }).click()
+  await page.getByRole('combobox', { name: '智能体' }).selectOption('a1')
+  await expect(page.getByRole('checkbox', { name: '产品手册' })).toBeVisible()
+  expect(await overflow(), '对话页').toBe(false)
+})
