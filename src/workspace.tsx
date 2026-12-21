@@ -5,6 +5,7 @@ import { AgentManagement } from './agent-management'
 import { ModelConnections } from './model-connections'
 import { timezoneLabel } from './avatar'
 import { AgentKnowledge } from './agent-knowledge'
+import { AgentTasks } from './agent-tasks'
 import { Terminal } from './terminal'
 import { appendEvent, historyMessages, MessageView, type Message } from './messages'
 
@@ -63,7 +64,7 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
   const [modelOverride, setModelOverride] = useState('')
   const [thinking, setThinking] = useState('')
   const [settings, setSettings] = useState(false)
-  const [panel, setPanel] = useState<'agents' | 'models' | null>(null)
+  const [panel, setPanel] = useState<'agents' | 'models' | 'tasks' | null>(null)
   const [revision, setRevision] = useState(0)
   const [sessionId, setSessionId] = useState('')
   // turns 为 null 表示当前会话的历史还没加载出来
@@ -496,15 +497,17 @@ export function Workspace({ auth, user }: { auth: Auth; user: User }) {
       {sessionId && <a className="button-like quiet" target="_blank" rel="noopener"
         href={`#/observability?session=${encodeURIComponent(sessionId)}`}>调用链路</a>}
       {Boolean(agents?.length) && <label className="agent-picker">智能体
-        <select value={agentId} onChange={(event) => choose(event.currentTarget.value)} disabled={busy || settings || Boolean(panel)}>
+        <select value={agentId} onChange={(event) => choose(event.currentTarget.value)} disabled={busy || settings || panel === 'agents' || panel === 'models'}>
           <option value="">请选择</option>
           {agents?.map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
         </select>
       </label>}
       {agentId && <button type="button" className="quiet" disabled={generating} onClick={() => { setPanel(null); setSettings(true) }}>智能体设置</button>}
+      {agentId && <button type="button" className="quiet" aria-pressed={panel === 'tasks'} onClick={() => { setSettings(false); setPanel(panel === 'tasks' ? null : 'tasks') }}>定时任务</button>}
       <button type="button" className="quiet" disabled={generating} onClick={() => { setSettings(false); setPanel('models') }}>模型池</button>
       <button type="button" className="quiet" disabled={generating} onClick={() => { setSettings(false); setPanel('agents') }}>智能体管理</button>
     </div>
+    {panel === 'tasks' && agentId && <AgentTasks key={agentId} auth={auth} agentId={agentId} timezone={user.timezone ?? ''} />}
     {panel === 'models' && <ModelConnections auth={auth} onClose={() => { setPanel(null); setRevision((n) => n + 1) }} />}
     {panel === 'agents' && <AgentManagement auth={auth} onClose={() => { setPanel(null); setRevision((n) => n + 1) }} onRemoved={(id) => { if (id === agentId) choose('') }} onEnter={(id) => { setPanel(null); choose(id); setRevision((n) => n + 1) }} />}
     {settings && <AgentSettingsForm auth={auth} agentId={agentId} onClose={() => setSettings(false)} onSaved={(agent) => {
